@@ -1,5 +1,6 @@
 pub mod altair;
 pub mod bellatrix;
+pub mod bib;
 pub mod capella;
 pub mod deneb;
 pub mod electra;
@@ -8,6 +9,7 @@ pub mod gloas;
 
 pub use altair::upgrade_to_altair;
 pub use bellatrix::upgrade_to_bellatrix;
+pub use bib::upgrade_to_bib;
 pub use capella::upgrade_to_capella;
 pub use deneb::upgrade_to_deneb;
 pub use electra::upgrade_to_electra;

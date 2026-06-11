@@ -77,6 +77,20 @@ pub static EXECUTION_LAYER_PAYLOAD_STATUS: LazyLock<Result<IntCounterVec>> = Laz
         &["method", "status"],
     )
 });
+// EIP-8142 "block-in-blobs" observability.
+pub static EXECUTION_LAYER_BIB_BLOCKS: LazyLock<Result<IntCounter>> = LazyLock::new(|| {
+    try_create_int_counter(
+        "execution_layer_bib_blocks_total",
+        "Count of EIP-8142 \"block-in-blobs\" payloads whose versioned hashes were verified",
+    )
+});
+pub static EXECUTION_LAYER_BIB_PAYLOAD_BLOB_COUNT_LAST: LazyLock<Result<IntGauge>> =
+    LazyLock::new(|| {
+        try_create_int_gauge(
+            "execution_layer_bib_payload_blob_count_last",
+            "payload_blob_count of the most recent Bib block the CL processed (actual per-block value)",
+        )
+    });
 pub static EXECUTION_LAYER_GET_PAYLOAD_OUTCOME: LazyLock<Result<IntCounterVec>> =
     LazyLock::new(|| {
         try_create_int_counter_vec(

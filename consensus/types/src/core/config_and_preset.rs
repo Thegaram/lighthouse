@@ -5,15 +5,15 @@ use std::collections::HashMap;
 use superstruct::superstruct;
 
 use crate::core::{
-    AltairPreset, BasePreset, BellatrixPreset, CapellaPreset, ChainSpec, Config, DenebPreset,
-    ElectraPreset, EthSpec, FuluPreset, GloasPreset, consts,
+    AltairPreset, BasePreset, BellatrixPreset, BibPreset, CapellaPreset, ChainSpec, Config,
+    DenebPreset, ElectraPreset, EthSpec, FuluPreset, GloasPreset, consts,
 };
 
 /// Fusion of a runtime-config with the compile-time preset values.
 ///
 /// Mostly useful for the API.
 #[superstruct(
-    variants(Deneb, Electra, Fulu, Gloas),
+    variants(Deneb, Electra, Fulu, Bib, Gloas),
     variant_attributes(derive(Serialize, Deserialize, Debug, PartialEq, Clone))
 )]
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
@@ -32,12 +32,15 @@ pub struct ConfigAndPreset {
     pub capella_preset: CapellaPreset,
     #[serde(flatten)]
     pub deneb_preset: DenebPreset,
-    #[superstruct(only(Electra, Fulu, Gloas))]
+    #[superstruct(only(Electra, Fulu, Bib, Gloas))]
     #[serde(flatten)]
     pub electra_preset: ElectraPreset,
-    #[superstruct(only(Fulu, Gloas))]
+    #[superstruct(only(Fulu, Bib, Gloas))]
     #[serde(flatten)]
     pub fulu_preset: FuluPreset,
+    #[superstruct(only(Bib))]
+    #[serde(flatten)]
+    pub bib_preset: BibPreset,
     #[superstruct(only(Gloas))]
     #[serde(flatten)]
     pub gloas_preset: GloasPreset,
@@ -71,6 +74,26 @@ impl ConfigAndPreset {
                 electra_preset,
                 fulu_preset,
                 gloas_preset,
+                extra_fields,
+            })
+        } else if spec.is_bib_scheduled() {
+            // Bib is Fulu-shaped consensus plus the EIP-8142 "block-in-blobs" /
+            // Amsterdam EL constants; it is a Fulu successor mutually exclusive with
+            // Gloas, so it is checked after Gloas but before Fulu.
+            let electra_preset = ElectraPreset::from_chain_spec::<E>(spec);
+            let fulu_preset = FuluPreset::from_chain_spec::<E>(spec);
+            let bib_preset = BibPreset::from_chain_spec::<E>(spec);
+
+            ConfigAndPreset::Bib(ConfigAndPresetBib {
+                config,
+                base_preset,
+                altair_preset,
+                bellatrix_preset,
+                capella_preset,
+                deneb_preset,
+                electra_preset,
+                fulu_preset,
+                bib_preset,
                 extra_fields,
             })
         } else if spec.is_fulu_scheduled() {

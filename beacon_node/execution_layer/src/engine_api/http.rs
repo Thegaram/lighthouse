@@ -35,6 +35,9 @@ pub const ENGINE_NEW_PAYLOAD_V1: &str = "engine_newPayloadV1";
 pub const ENGINE_NEW_PAYLOAD_V2: &str = "engine_newPayloadV2";
 pub const ENGINE_NEW_PAYLOAD_V3: &str = "engine_newPayloadV3";
 pub const ENGINE_NEW_PAYLOAD_V4: &str = "engine_newPayloadV4";
+// EIP-8142 "block-in-blobs". V5 (pure Amsterdam) is intentionally skipped: the Bib
+// fork bundles the Amsterdam EL changes with EIP-8142.
+pub const ENGINE_NEW_PAYLOAD_V6: &str = "engine_newPayloadV6";
 pub const ENGINE_NEW_PAYLOAD_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub const ENGINE_GET_PAYLOAD_V1: &str = "engine_getPayloadV1";
@@ -42,11 +45,16 @@ pub const ENGINE_GET_PAYLOAD_V2: &str = "engine_getPayloadV2";
 pub const ENGINE_GET_PAYLOAD_V3: &str = "engine_getPayloadV3";
 pub const ENGINE_GET_PAYLOAD_V4: &str = "engine_getPayloadV4";
 pub const ENGINE_GET_PAYLOAD_V5: &str = "engine_getPayloadV5";
+// EIP-8142 "block-in-blobs"; V6 (pure Amsterdam) intentionally skipped.
+pub const ENGINE_GET_PAYLOAD_V7: &str = "engine_getPayloadV7";
 pub const ENGINE_GET_PAYLOAD_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub const ENGINE_FORKCHOICE_UPDATED_V1: &str = "engine_forkchoiceUpdatedV1";
 pub const ENGINE_FORKCHOICE_UPDATED_V2: &str = "engine_forkchoiceUpdatedV2";
 pub const ENGINE_FORKCHOICE_UPDATED_V3: &str = "engine_forkchoiceUpdatedV3";
+// EIP-7843 (SLOTNUM) / Amsterdam — carries `slotNumber` in the payload attributes
+// (bundled into the EIP-8142 "block-in-blobs" fork).
+pub const ENGINE_FORKCHOICE_UPDATED_V4: &str = "engine_forkchoiceUpdatedV4";
 pub const ENGINE_FORKCHOICE_UPDATED_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub const ENGINE_GET_PAYLOAD_BODIES_BY_HASH_V1: &str = "engine_getPayloadBodiesByHashV1";
@@ -74,14 +82,17 @@ pub static LIGHTHOUSE_CAPABILITIES: &[&str] = &[
     ENGINE_NEW_PAYLOAD_V2,
     ENGINE_NEW_PAYLOAD_V3,
     ENGINE_NEW_PAYLOAD_V4,
+    ENGINE_NEW_PAYLOAD_V6,
     ENGINE_GET_PAYLOAD_V1,
     ENGINE_GET_PAYLOAD_V2,
     ENGINE_GET_PAYLOAD_V3,
     ENGINE_GET_PAYLOAD_V4,
     ENGINE_GET_PAYLOAD_V5,
+    ENGINE_GET_PAYLOAD_V7,
     ENGINE_FORKCHOICE_UPDATED_V1,
     ENGINE_FORKCHOICE_UPDATED_V2,
     ENGINE_FORKCHOICE_UPDATED_V3,
+    ENGINE_FORKCHOICE_UPDATED_V4,
     ENGINE_GET_PAYLOAD_BODIES_BY_HASH_V1,
     ENGINE_GET_PAYLOAD_BODIES_BY_RANGE_V1,
     ENGINE_GET_CLIENT_VERSION_V1,
@@ -912,6 +923,35 @@ impl HttpJsonRpc {
         Ok(response.into())
     }
 
+    pub async fn new_payload_v6_bib<E: EthSpec>(
+        &self,
+        new_payload_request_bib: NewPayloadRequestBib<'_, E>,
+    ) -> Result<PayloadStatusV1, Error> {
+        let params = json!([
+            JsonExecutionPayload::Bib(
+                new_payload_request_bib
+                    .execution_payload
+                    .clone()
+                    .try_into()?
+            ),
+            new_payload_request_bib.versioned_hashes,
+            new_payload_request_bib.parent_beacon_block_root,
+            new_payload_request_bib
+                .execution_requests
+                .get_execution_requests_list(),
+        ]);
+
+        let response: JsonPayloadStatusV1 = self
+            .rpc_request(
+                ENGINE_NEW_PAYLOAD_V6,
+                params,
+                ENGINE_NEW_PAYLOAD_TIMEOUT * self.execution_timeout_multiplier,
+            )
+            .await?;
+
+        Ok(response.into())
+    }
+
     pub async fn get_payload_v1<E: EthSpec>(
         &self,
         payload_id: PayloadId,
@@ -1067,6 +1107,33 @@ impl HttpJsonRpc {
         }
     }
 
+    pub async fn get_payload_v7<E: EthSpec>(
+        &self,
+        fork_name: ForkName,
+        payload_id: PayloadId,
+    ) -> Result<GetPayloadResponse<E>, Error> {
+        let params = json!([JsonPayloadIdRequest::from(payload_id)]);
+
+        match fork_name {
+            ForkName::Bib => {
+                let response: JsonGetPayloadResponseBib<E> = self
+                    .rpc_request(
+                        ENGINE_GET_PAYLOAD_V7,
+                        params,
+                        ENGINE_GET_PAYLOAD_TIMEOUT * self.execution_timeout_multiplier,
+                    )
+                    .await?;
+                JsonGetPayloadResponse::Bib(response)
+                    .try_into()
+                    .map_err(Error::BadResponse)
+            }
+            _ => Err(Error::UnsupportedForkVariant(format!(
+                "called get_payload_v7 with {}",
+                fork_name
+            ))),
+        }
+    }
+
     pub async fn forkchoice_updated_v1(
         &self,
         forkchoice_state: ForkchoiceState,
@@ -1122,6 +1189,29 @@ impl HttpJsonRpc {
         let response: JsonForkchoiceUpdatedV1Response = self
             .rpc_request(
                 ENGINE_FORKCHOICE_UPDATED_V3,
+                params,
+                ENGINE_FORKCHOICE_UPDATED_TIMEOUT * self.execution_timeout_multiplier,
+            )
+            .await?;
+
+        Ok(response.into())
+    }
+
+    // EIP-7843 (SLOTNUM) / Amsterdam: same shape as V3 plus `slotNumber` in the
+    // payload attributes (carried by `PayloadAttributes::V4`). Used for the Bib fork.
+    pub async fn forkchoice_updated_v4(
+        &self,
+        forkchoice_state: ForkchoiceState,
+        payload_attributes: Option<PayloadAttributes>,
+    ) -> Result<ForkchoiceUpdatedResponse, Error> {
+        let params = json!([
+            JsonForkchoiceStateV1::from(forkchoice_state),
+            payload_attributes.map(JsonPayloadAttributes::from)
+        ]);
+
+        let response: JsonForkchoiceUpdatedV1Response = self
+            .rpc_request(
+                ENGINE_FORKCHOICE_UPDATED_V4,
                 params,
                 ENGINE_FORKCHOICE_UPDATED_TIMEOUT * self.execution_timeout_multiplier,
             )
@@ -1198,9 +1288,11 @@ impl HttpJsonRpc {
             new_payload_v2: capabilities.contains(ENGINE_NEW_PAYLOAD_V2),
             new_payload_v3: capabilities.contains(ENGINE_NEW_PAYLOAD_V3),
             new_payload_v4: capabilities.contains(ENGINE_NEW_PAYLOAD_V4),
+            new_payload_v6: capabilities.contains(ENGINE_NEW_PAYLOAD_V6),
             forkchoice_updated_v1: capabilities.contains(ENGINE_FORKCHOICE_UPDATED_V1),
             forkchoice_updated_v2: capabilities.contains(ENGINE_FORKCHOICE_UPDATED_V2),
             forkchoice_updated_v3: capabilities.contains(ENGINE_FORKCHOICE_UPDATED_V3),
+            forkchoice_updated_v4: capabilities.contains(ENGINE_FORKCHOICE_UPDATED_V4),
             get_payload_bodies_by_hash_v1: capabilities
                 .contains(ENGINE_GET_PAYLOAD_BODIES_BY_HASH_V1),
             get_payload_bodies_by_range_v1: capabilities
@@ -1210,6 +1302,7 @@ impl HttpJsonRpc {
             get_payload_v3: capabilities.contains(ENGINE_GET_PAYLOAD_V3),
             get_payload_v4: capabilities.contains(ENGINE_GET_PAYLOAD_V4),
             get_payload_v5: capabilities.contains(ENGINE_GET_PAYLOAD_V5),
+            get_payload_v7: capabilities.contains(ENGINE_GET_PAYLOAD_V7),
             get_client_version_v1: capabilities.contains(ENGINE_GET_CLIENT_VERSION_V1),
             get_blobs_v1: capabilities.contains(ENGINE_GET_BLOBS_V1),
             get_blobs_v2: capabilities.contains(ENGINE_GET_BLOBS_V2),
@@ -1352,6 +1445,13 @@ impl HttpJsonRpc {
                     Err(Error::RequiredMethodUnsupported("engine_newPayloadV4"))
                 }
             }
+            NewPayloadRequest::Bib(new_payload_request_bib) => {
+                if engine_capabilities.new_payload_v6 {
+                    self.new_payload_v6_bib(new_payload_request_bib).await
+                } else {
+                    Err(Error::RequiredMethodUnsupported("engine_newPayloadV6"))
+                }
+            }
             NewPayloadRequest::Gloas(new_payload_request_gloas) => {
                 if engine_capabilities.new_payload_v4 {
                     self.new_payload_v4_gloas(new_payload_request_gloas).await
@@ -1401,6 +1501,13 @@ impl HttpJsonRpc {
                     Err(Error::RequiredMethodUnsupported("engine_getPayloadv5"))
                 }
             }
+            ForkName::Bib => {
+                if engine_capabilities.get_payload_v7 {
+                    self.get_payload_v7(fork_name, payload_id).await
+                } else {
+                    Err(Error::RequiredMethodUnsupported("engine_getPayloadV7"))
+                }
+            }
             ForkName::Gloas => {
                 if engine_capabilities.get_payload_v5 {
                     self.get_payload_v5(fork_name, payload_id).await
@@ -1443,6 +1550,17 @@ impl HttpJsonRpc {
                     } else {
                         Err(Error::RequiredMethodUnsupported(
                             "engine_forkchoiceUpdatedV3",
+                        ))
+                    }
+                }
+                // EIP-7843: V4 attributes (Bib) carry `slotNumber`; require V4.
+                PayloadAttributes::V4(_) => {
+                    if engine_capabilities.forkchoice_updated_v4 {
+                        self.forkchoice_updated_v4(forkchoice_state, maybe_payload_attributes)
+                            .await
+                    } else {
+                        Err(Error::RequiredMethodUnsupported(
+                            "engine_forkchoiceUpdatedV4",
                         ))
                     }
                 }
@@ -1902,6 +2020,97 @@ mod test {
                             transactions: vec![].try_into().unwrap(),
                         },
                     ))
+                    .await
+            })
+            .await;
+    }
+
+    /// EIP-8142 "block-in-blobs": pins the `engine_newPayloadV6` wire format, including the
+    /// Bib-only fields (`blockAccessList` as raw RLP bytes, `slotNumber`,
+    /// `payloadBlobCount`) and the V4-style param list.
+    #[tokio::test]
+    async fn new_payload_v6_bib_request() {
+        fn bib_payload() -> ExecutionPayloadBib<MainnetEthSpec> {
+            ExecutionPayloadBib {
+                parent_hash: ExecutionBlockHash::repeat_byte(0),
+                fee_recipient: Address::repeat_byte(1),
+                state_root: Hash256::repeat_byte(1),
+                receipts_root: Hash256::repeat_byte(0),
+                logs_bloom: vec![1; 256].try_into().unwrap(),
+                prev_randao: Hash256::repeat_byte(1),
+                block_number: 0,
+                gas_limit: 1,
+                gas_used: 2,
+                timestamp: 42,
+                extra_data: vec![].try_into().unwrap(),
+                base_fee_per_gas: Uint256::from(1),
+                block_hash: ExecutionBlockHash::repeat_byte(1),
+                transactions: vec![].try_into().unwrap(),
+                withdrawals: vec![].try_into().unwrap(),
+                blob_gas_used: 3,
+                excess_blob_gas: 4,
+                // An empty RLP list; opaque bytes as far as the CL is concerned.
+                block_access_list: vec![0xc0].try_into().unwrap(),
+                slot_number: 5,
+                payload_blob_count: 6,
+            }
+        }
+
+        Tester::new(true)
+            .assert_request_equals(
+                |client| async move {
+                    let payload = bib_payload();
+                    let execution_requests = ExecutionRequests::default();
+                    let _ = client
+                        .new_payload_v6_bib::<MainnetEthSpec>(NewPayloadRequestBib {
+                            execution_payload: &payload,
+                            versioned_hashes: vec![Hash256::repeat_byte(1)],
+                            parent_beacon_block_root: Hash256::repeat_byte(0),
+                            execution_requests: &execution_requests,
+                        })
+                        .await;
+                },
+                json!({
+                    "id": STATIC_ID,
+                    "jsonrpc": JSONRPC_VERSION,
+                    "method": ENGINE_NEW_PAYLOAD_V6,
+                    "params": [{
+                        "parentHash": HASH_00,
+                        "feeRecipient": ADDRESS_01,
+                        "stateRoot": HASH_01,
+                        "receiptsRoot": HASH_00,
+                        "logsBloom": LOGS_BLOOM_01,
+                        "prevRandao": HASH_01,
+                        "blockNumber": "0x0",
+                        "gasLimit": "0x1",
+                        "gasUsed": "0x2",
+                        "timestamp": "0x2a",
+                        "extraData": "0x",
+                        "baseFeePerGas": "0x1",
+                        "blockHash": HASH_01,
+                        "transactions": [],
+                        "withdrawals": [],
+                        "blobGasUsed": "0x3",
+                        "excessBlobGas": "0x4",
+                        "blockAccessList": "0xc0",
+                        "slotNumber": "0x5",
+                        "payloadBlobCount": "0x6",
+                    }, [HASH_01], HASH_00, []]
+                }),
+            )
+            .await;
+
+        Tester::new(false)
+            .assert_auth_failure(|client| async move {
+                let payload = bib_payload();
+                let execution_requests = ExecutionRequests::default();
+                client
+                    .new_payload_v6_bib::<MainnetEthSpec>(NewPayloadRequestBib {
+                        execution_payload: &payload,
+                        versioned_hashes: vec![Hash256::repeat_byte(1)],
+                        parent_beacon_block_root: Hash256::repeat_byte(0),
+                        execution_requests: &execution_requests,
+                    })
                     .await
             })
             .await;

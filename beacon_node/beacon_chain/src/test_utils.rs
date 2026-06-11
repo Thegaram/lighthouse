@@ -547,6 +547,10 @@ where
             genesis_time
                 + spec.get_slot_duration().as_secs() * E::slots_per_epoch() * epoch.as_u64()
         });
+        mock.server.execution_block_generator().bib_time = spec.bib_fork_epoch.map(|epoch| {
+            genesis_time
+                + spec.get_slot_duration().as_secs() * E::slots_per_epoch() * epoch.as_u64()
+        });
         mock.server.execution_block_generator().amsterdam_time =
             spec.gloas_fork_epoch.map(|epoch| {
                 genesis_time
@@ -686,9 +690,14 @@ pub fn mock_execution_layer_from_parts<E: EthSpec>(
             + (spec.get_slot_duration().as_secs()) * E::slots_per_epoch() * epoch.as_u64()
     });
 
+    let bib_time = spec.bib_fork_epoch.map(|epoch| {
+        HARNESS_GENESIS_TIME
+            + (spec.get_slot_duration().as_secs()) * E::slots_per_epoch() * epoch.as_u64()
+    });
+
     let kzg = get_kzg(&spec);
 
-    MockExecutionLayer::new(
+    let mock = MockExecutionLayer::new(
         task_executor,
         DEFAULT_TERMINAL_BLOCK,
         shanghai_time,
@@ -699,7 +708,11 @@ pub fn mock_execution_layer_from_parts<E: EthSpec>(
         Some(JwtKey::from_slice(&DEFAULT_JWT_SECRET).unwrap()),
         spec,
         Some(kzg),
-    )
+    );
+    // Set post-construction (this prototype avoids widening the
+    // `MockExecutionLayer::new` signature and its many callers).
+    mock.server.execution_block_generator().bib_time = bib_time;
+    mock
 }
 
 /// A testing harness which can instantiate a `BeaconChain` and populate it with blocks and

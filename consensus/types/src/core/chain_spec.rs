@@ -239,6 +239,13 @@ pub struct ChainSpec {
     pub balance_per_additional_custody_group: u64,
 
     /*
+     * EIP-8142 "block-in-blobs" hard fork params
+     */
+    pub bib_fork_version: [u8; 4],
+    /// The Bib fork epoch is optional, with `None` representing "Bib never happens".
+    pub bib_fork_epoch: Option<Epoch>,
+
+    /*
      * Gloas hard fork params
      */
     pub gloas_fork_version: [u8; 4],
@@ -369,6 +376,7 @@ impl ChainSpec {
     pub fn fork_name_at_epoch(&self, epoch: Epoch) -> ForkName {
         let forks = [
             (self.gloas_fork_epoch, ForkName::Gloas),
+            (self.bib_fork_epoch, ForkName::Bib),
             (self.fulu_fork_epoch, ForkName::Fulu),
             (self.electra_fork_epoch, ForkName::Electra),
             (self.deneb_fork_epoch, ForkName::Deneb),
@@ -399,6 +407,7 @@ impl ChainSpec {
             ForkName::Deneb => self.deneb_fork_version,
             ForkName::Electra => self.electra_fork_version,
             ForkName::Fulu => self.fulu_fork_version,
+            ForkName::Bib => self.bib_fork_version,
             ForkName::Gloas => self.gloas_fork_version,
         }
     }
@@ -418,6 +427,7 @@ impl ChainSpec {
             ForkName::Deneb => self.deneb_fork_epoch,
             ForkName::Electra => self.electra_fork_epoch,
             ForkName::Fulu => self.fulu_fork_epoch,
+            ForkName::Bib => self.bib_fork_epoch,
             ForkName::Gloas => self.gloas_fork_epoch,
         }
     }
@@ -455,6 +465,12 @@ impl ChainSpec {
     pub fn is_fulu_scheduled(&self) -> bool {
         self.fulu_fork_epoch
             .is_some_and(|fulu_fork_epoch| fulu_fork_epoch != self.far_future_epoch)
+    }
+
+    /// Returns true if `BIB_FORK_EPOCH` is set and is not set to `FAR_FUTURE_EPOCH`.
+    pub fn is_bib_scheduled(&self) -> bool {
+        self.bib_fork_epoch
+            .is_some_and(|bib_fork_epoch| bib_fork_epoch != self.far_future_epoch)
     }
 
     /// Returns true if `GLOAS_FORK_EPOCH` is set and is not set to `FAR_FUTURE_EPOCH`.
@@ -1219,6 +1235,12 @@ impl ChainSpec {
             balance_per_additional_custody_group: 32000000000,
 
             /*
+             * EIP-8142 "block-in-blobs" hard fork params
+             */
+            bib_fork_version: [0x08, 0x00, 0x00, 0x00],
+            bib_fork_epoch: None,
+
+            /*
              * Gloas hard fork params
              */
             gloas_fork_version: [0x07, 0x00, 0x00, 0x00],
@@ -1366,6 +1388,9 @@ impl ChainSpec {
             // Fulu
             fulu_fork_version: [0x06, 0x00, 0x00, 0x01],
             fulu_fork_epoch: None,
+            // EIP-8142 "block-in-blobs"
+            bib_fork_version: [0x08, 0x00, 0x00, 0x01],
+            bib_fork_epoch: None,
             // Gloas
             gloas_fork_version: [0x07, 0x00, 0x00, 0x01],
             gloas_fork_epoch: None,
@@ -1611,6 +1636,12 @@ impl ChainSpec {
             samples_per_slot: 8,
             validator_custody_requirement: 8,
             balance_per_additional_custody_group: 32000000000,
+
+            /*
+             * EIP-8142 "block-in-blobs" hard fork params
+             */
+            bib_fork_version: [0x08, 0x00, 0x00, 0x64],
+            bib_fork_epoch: None,
 
             /*
              * Gloas hard fork params
@@ -1886,6 +1917,14 @@ pub struct Config {
     #[serde(deserialize_with = "deserialize_fork_epoch")]
     pub fulu_fork_epoch: Option<MaybeQuoted<Epoch>>,
 
+    #[serde(default = "default_bib_fork_version")]
+    #[serde(with = "serde_utils::bytes_4_hex")]
+    bib_fork_version: [u8; 4],
+    #[serde(default)]
+    #[serde(serialize_with = "serialize_fork_epoch")]
+    #[serde(deserialize_with = "deserialize_fork_epoch")]
+    pub bib_fork_epoch: Option<MaybeQuoted<Epoch>>,
+
     #[serde(default = "default_gloas_fork_version")]
     #[serde(with = "serde_utils::bytes_4_hex")]
     gloas_fork_version: [u8; 4],
@@ -2072,6 +2111,11 @@ fn default_electra_fork_version() -> [u8; 4] {
 }
 
 fn default_fulu_fork_version() -> [u8; 4] {
+    // This value shouldn't be used.
+    [0xff, 0xff, 0xff, 0xff]
+}
+
+fn default_bib_fork_version() -> [u8; 4] {
     // This value shouldn't be used.
     [0xff, 0xff, 0xff, 0xff]
 }
@@ -2432,6 +2476,11 @@ impl Config {
                 .fulu_fork_epoch
                 .map(|epoch| MaybeQuoted { value: epoch }),
 
+            bib_fork_version: spec.bib_fork_version,
+            bib_fork_epoch: spec
+                .bib_fork_epoch
+                .map(|epoch| MaybeQuoted { value: epoch }),
+
             gloas_fork_version: spec.gloas_fork_version,
             gloas_fork_epoch: spec
                 .gloas_fork_epoch
@@ -2537,6 +2586,8 @@ impl Config {
             electra_fork_version,
             fulu_fork_epoch,
             fulu_fork_version,
+            bib_fork_version,
+            bib_fork_epoch,
             gloas_fork_version,
             gloas_fork_epoch,
             seconds_per_slot,
@@ -2618,6 +2669,8 @@ impl Config {
             electra_fork_version,
             fulu_fork_epoch: fulu_fork_epoch.map(|q| q.value),
             fulu_fork_version,
+            bib_fork_version,
+            bib_fork_epoch: bib_fork_epoch.map(|q| q.value),
             gloas_fork_version,
             gloas_fork_epoch: gloas_fork_epoch.map(|q| q.value),
             seconds_per_slot,

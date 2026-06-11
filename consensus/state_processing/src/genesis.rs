@@ -4,8 +4,8 @@ use super::per_block_processing::{
 use crate::common::DepositDataTree;
 use crate::upgrade::electra::upgrade_state_to_electra;
 use crate::upgrade::{
-    upgrade_to_altair, upgrade_to_bellatrix, upgrade_to_capella, upgrade_to_deneb, upgrade_to_fulu,
-    upgrade_to_gloas,
+    upgrade_to_altair, upgrade_to_bellatrix, upgrade_to_bib, upgrade_to_capella, upgrade_to_deneb,
+    upgrade_to_fulu, upgrade_to_gloas,
 };
 use fixed_bytes::FixedBytesExtended;
 use safe_arith::{ArithError, SafeArith};
@@ -154,6 +154,22 @@ pub fn initialize_beacon_state_from_eth1<E: EthSpec>(
         // Override latest execution payload header.
         if let Some(ExecutionPayloadHeader::Fulu(ref header)) = execution_payload_header {
             *state.latest_execution_payload_header_fulu_mut()? = header.clone();
+        }
+    }
+
+    // Upgrade to bib if configured from genesis.
+    if spec
+        .bib_fork_epoch
+        .is_some_and(|fork_epoch| fork_epoch == E::genesis_epoch())
+    {
+        upgrade_to_bib(&mut state, spec)?;
+
+        // Remove intermediate Fulu fork from `state.fork`.
+        state.fork_mut().previous_version = spec.bib_fork_version;
+
+        // Override latest execution payload header.
+        if let Some(ExecutionPayloadHeader::Bib(ref header)) = execution_payload_header {
+            *state.latest_execution_payload_header_bib_mut()? = header.clone();
         }
     }
 

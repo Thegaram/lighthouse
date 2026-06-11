@@ -51,6 +51,10 @@ macro_rules! map_fork_name_with {
                 let (value, extra_data) = $body;
                 ($t::Fulu(value), extra_data)
             }
+            $crate::fork::ForkName::Bib => {
+                let (value, extra_data) = $body;
+                ($t::Bib(value), extra_data)
+            }
             $crate::fork::ForkName::Gloas => {
                 let (value, extra_data) = $body;
                 ($t::Gloas(value), extra_data)

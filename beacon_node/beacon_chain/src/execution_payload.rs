@@ -517,6 +517,8 @@ where
         suggested_fee_recipient,
         withdrawals,
         parent_beacon_block_root,
+        // EIP-7843 (SLOTNUM): Bib (Amsterdam) payloads carry the slot.
+        fork.bib_enabled().then(|| builder_params.slot.as_u64()),
     );
 
     let target_gas_limit = execution_layer.get_proposer_gas_limit(proposer_index).await;

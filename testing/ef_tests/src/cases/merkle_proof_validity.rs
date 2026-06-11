@@ -5,8 +5,9 @@ use ssz_types::FixedVector;
 use tree_hash::Hash256;
 use typenum::Unsigned;
 use types::{
-    BeaconBlockBody, BeaconBlockBodyCapella, BeaconBlockBodyDeneb, BeaconBlockBodyElectra,
-    BeaconBlockBodyFulu, BeaconBlockBodyGloas, BeaconState, FullPayload, light_client,
+    BeaconBlockBody, BeaconBlockBodyBib, BeaconBlockBodyCapella, BeaconBlockBodyDeneb,
+    BeaconBlockBodyElectra, BeaconBlockBodyFulu, BeaconBlockBodyGloas, BeaconState, FullPayload,
+    light_client,
 };
 
 #[derive(Debug, Clone, Deserialize)]
@@ -174,6 +175,9 @@ impl<E: EthSpec> LoadCase for KzgInclusionMerkleProofValidity<E> {
             ForkName::Fulu => {
                 ssz_decode_file::<BeaconBlockBodyFulu<E>>(&path.join("object.ssz_snappy"))?.into()
             }
+            ForkName::Bib => {
+                ssz_decode_file::<BeaconBlockBodyBib<E>>(&path.join("object.ssz_snappy"))?.into()
+            }
             ForkName::Gloas => {
                 ssz_decode_file::<BeaconBlockBodyGloas<E>>(&path.join("object.ssz_snappy"))?.into()
             }
@@ -294,6 +298,9 @@ impl<E: EthSpec> LoadCase for BeaconBlockBodyMerkleProofValidity<E> {
             }
             ForkName::Fulu => {
                 ssz_decode_file::<BeaconBlockBodyFulu<E>>(&path.join("object.ssz_snappy"))?.into()
+            }
+            ForkName::Bib => {
+                ssz_decode_file::<BeaconBlockBodyBib<E>>(&path.join("object.ssz_snappy"))?.into()
             }
             ForkName::Gloas => {
                 ssz_decode_file::<BeaconBlockBodyGloas<E>>(&path.join("object.ssz_snappy"))?.into()

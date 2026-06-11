@@ -8,12 +8,53 @@ pub enum Error {
     DecodingTransaction(String),
     LengthMismatch { expected: usize, found: usize },
     VersionHashMismatch { expected: Hash256, found: Hash256 },
+    PayloadBlobCountExceedsHashes { count: usize, hashes: usize },
 }
 
+/// Verify that the `expected_versioned_hashes` (taken from the block's
+/// `blob_kzg_commitments`) match the blob versioned hashes carried by the
+/// execution payload's transactions.
+///
+/// IMPORTANT — pre-EIP-8142 invariant: every blob KZG commitment in a block
+/// corresponds 1:1 to a blob *transaction* in the execution payload (a type-3
+/// EIP-4844 tx references its blob hashes). This function — and historically the
+/// rest of Lighthouse's blob pipeline — assumed `len(commitments) ==
+/// len(blob-tx hashes)` and that the two lists are pointwise equal.
+///
+/// EIP-8142 "block-in-blobs" breaks that assumption: the first
+/// `payload_blob_count` commitments are *payload blobs* (the encoded execution
+/// payload data) and have NO corresponding transaction. The commitment list is
+/// ordered `[payload-blob commitments .. , type-3 tx commitments ..]`. So under
+/// Bib only the type-3 suffix can be checked here against the payload's
+/// transactions; the payload-blob prefix is the EL's responsibility (it
+/// re-derives those blobs from the payload data and checks their hashes during
+/// `engine_newPayloadV6`). We therefore strip the leading `payload_blob_count`
+/// hashes before the pointwise comparison below.
+///
+/// This 1:1 commitment↔blob-tx assumption is load-bearing in several other
+/// places in the blob/DAS pipeline (it just happens to be benign there because
+/// they are count-/index-driven rather than tx-linked) — see the EIP-8142 CL
+/// audit in `EIP-8142-payload-blob-count-plan.md`.
 pub fn verify_versioned_hashes<E: EthSpec>(
     execution_payload: ExecutionPayloadRef<E>,
     expected_versioned_hashes: &[VersionedHash],
 ) -> Result<(), Error> {
+    // EIP-8142 "block-in-blobs": the first `payload_blob_count` expected hashes belong to
+    // payload blobs, which have no corresponding blob transaction. The EL verifies
+    // that prefix (by re-deriving the payload blobs); only the type-3 suffix can be
+    // checked against the payload's transactions here.
+    let expected_versioned_hashes = if let ExecutionPayloadRef::Bib(payload) = execution_payload {
+        let payload_blob_count = payload.payload_blob_count as usize;
+        expected_versioned_hashes.get(payload_blob_count..).ok_or(
+            Error::PayloadBlobCountExceedsHashes {
+                count: payload_blob_count,
+                hashes: expected_versioned_hashes.len(),
+            },
+        )?
+    } else {
+        expected_versioned_hashes
+    };
+
     let versioned_hashes =
         extract_versioned_hashes_from_transactions::<E>(execution_payload.transactions())?;
     if versioned_hashes.len() != expected_versioned_hashes.len() {
@@ -97,8 +138,8 @@ mod test {
         ));
     }
 
-    #[test]
-    fn test_extract_versioned_hashes() {
+    /// Two blob transactions carrying six versioned hashes between them.
+    fn test_blob_transactions() -> (types::Transactions<E>, Vec<VersionedHash>) {
         use serde::Deserialize;
 
         #[derive(Deserialize)]
@@ -123,8 +164,61 @@ mod test {
         .map(|tx| Hash256::from_slice(&hex::decode(&tx[2..]).expect("should decode hex")))
         .collect::<Vec<_>>();
 
+        (raw_transactions, expected_versioned_hashes)
+    }
+
+    #[test]
+    fn test_extract_versioned_hashes() {
+        let (raw_transactions, expected_versioned_hashes) = test_blob_transactions();
         let versioned_hashes = extract_versioned_hashes_from_transactions::<E>(&raw_transactions)
             .expect("should get versioned hashes");
         assert_eq!(versioned_hashes, expected_versioned_hashes);
+    }
+
+    /// EIP-8142 "block-in-blobs": the first `payload_blob_count` expected hashes belong to
+    /// payload blobs (verified by the EL), so only the type-3 suffix is checked
+    /// against the payload's transactions.
+    #[test]
+    fn test_verify_versioned_hashes_bib_skips_payload_blob_prefix() {
+        let (transactions, tx_hashes) = test_blob_transactions();
+        let payload = types::ExecutionPayloadBib::<E> {
+            transactions,
+            payload_blob_count: 2,
+            ..Default::default()
+        };
+
+        // Two payload-blob hashes lead, the transactions' hashes follow.
+        let payload_blob_hashes = vec![Hash256::repeat_byte(0xaa), Hash256::repeat_byte(0xbb)];
+        let expected = payload_blob_hashes
+            .iter()
+            .chain(tx_hashes.iter())
+            .copied()
+            .collect::<Vec<_>>();
+        verify_versioned_hashes(ExecutionPayloadRef::Bib(&payload), &expected)
+            .expect("payload-first ordering should verify");
+
+        // Without the payload-blob prefix the suffix no longer lines up.
+        assert!(matches!(
+            verify_versioned_hashes(ExecutionPayloadRef::Bib(&payload), &tx_hashes),
+            Err(Error::LengthMismatch { .. })
+        ));
+
+        // A tampered transaction hash is still caught behind the prefix.
+        let mut tampered = expected.clone();
+        *tampered.last_mut().unwrap() = Hash256::repeat_byte(0xcc);
+        assert!(matches!(
+            verify_versioned_hashes(ExecutionPayloadRef::Bib(&payload), &tampered),
+            Err(Error::VersionHashMismatch { .. })
+        ));
+
+        // A count exceeding the hash list must error out, not panic.
+        let oversized = types::ExecutionPayloadBib::<E> {
+            payload_blob_count: expected.len() as u64 + 1,
+            ..payload
+        };
+        assert!(matches!(
+            verify_versioned_hashes(ExecutionPayloadRef::Bib(&oversized), &expected),
+            Err(Error::PayloadBlobCountExceedsHashes { .. })
+        ));
     }
 }

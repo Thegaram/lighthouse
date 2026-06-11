@@ -99,7 +99,8 @@ pub async fn handle_rpc<E: EthSpec>(
         ENGINE_NEW_PAYLOAD_V1
         | ENGINE_NEW_PAYLOAD_V2
         | ENGINE_NEW_PAYLOAD_V3
-        | ENGINE_NEW_PAYLOAD_V4 => {
+        | ENGINE_NEW_PAYLOAD_V4
+        | ENGINE_NEW_PAYLOAD_V6 => {
             let request = match method {
                 ENGINE_NEW_PAYLOAD_V1 => JsonExecutionPayload::Bellatrix(
                     get_param::<JsonExecutionPayloadBellatrix<E>>(params, 0)
@@ -125,6 +126,9 @@ pub async fn handle_rpc<E: EthSpec>(
                         get_param::<JsonExecutionPayloadElectra<E>>(params, 0)
                             .map(|jep| JsonExecutionPayload::Electra(jep))
                     })
+                    .map_err(|s| (s, BAD_PARAMS_ERROR_CODE))?,
+                ENGINE_NEW_PAYLOAD_V6 => get_param::<JsonExecutionPayloadBib<E>>(params, 0)
+                    .map(|jep| JsonExecutionPayload::Bib(jep))
                     .map_err(|s| (s, BAD_PARAMS_ERROR_CODE))?,
                 _ => unreachable!(),
             };
@@ -189,13 +193,31 @@ pub async fn handle_rpc<E: EthSpec>(
                         ));
                     }
                 }
+                ForkName::Bib => {
+                    if method != ENGINE_NEW_PAYLOAD_V6 {
+                        return Err((
+                            format!("{} called after Bib fork!", method),
+                            GENERIC_ERROR_CODE,
+                        ));
+                    }
+                    if !matches!(request, JsonExecutionPayload::Bib(_)) {
+                        return Err((
+                            format!(
+                                "{} called with a non-Bib `ExecutionPayload` after Bib fork!",
+                                method
+                            ),
+                            GENERIC_ERROR_CODE,
+                        ));
+                    }
+                }
                 ForkName::Electra | ForkName::Fulu | ForkName::Gloas => {
                     if method == ENGINE_NEW_PAYLOAD_V1
                         || method == ENGINE_NEW_PAYLOAD_V2
                         || method == ENGINE_NEW_PAYLOAD_V3
+                        || method == ENGINE_NEW_PAYLOAD_V6
                     {
                         return Err((
-                            format!("{} called after Electra fork!", method),
+                            format!("{} called outside its fork window!", method),
                             GENERIC_ERROR_CODE,
                         ));
                     }
@@ -266,7 +288,8 @@ pub async fn handle_rpc<E: EthSpec>(
         | ENGINE_GET_PAYLOAD_V2
         | ENGINE_GET_PAYLOAD_V3
         | ENGINE_GET_PAYLOAD_V4
-        | ENGINE_GET_PAYLOAD_V5 => {
+        | ENGINE_GET_PAYLOAD_V5
+        | ENGINE_GET_PAYLOAD_V7 => {
             let request: JsonPayloadIdRequest =
                 get_param(params, 0).map_err(|s| (s, BAD_PARAMS_ERROR_CODE))?;
             let id = request.into();
@@ -343,6 +366,20 @@ pub async fn handle_rpc<E: EthSpec>(
                 ));
             }
 
+            // validate method called correctly according to bib fork time
+            if ctx
+                .execution_block_generator
+                .read()
+                .get_fork_at_timestamp(response.timestamp())
+                == ForkName::Bib
+                && method != ENGINE_GET_PAYLOAD_V7
+            {
+                return Err((
+                    format!("{} called after Bib fork!", method),
+                    FORK_REQUEST_MISMATCH_ERROR_CODE,
+                ));
+            }
+
             // validate method called correctly according to amsterdam fork time
             if ctx
                 .execution_block_generator
@@ -352,7 +389,8 @@ pub async fn handle_rpc<E: EthSpec>(
                 && (method == ENGINE_GET_PAYLOAD_V1
                     || method == ENGINE_GET_PAYLOAD_V2
                     || method == ENGINE_GET_PAYLOAD_V3
-                    || method == ENGINE_GET_PAYLOAD_V4)
+                    || method == ENGINE_GET_PAYLOAD_V4
+                    || method == ENGINE_GET_PAYLOAD_V7)
             {
                 return Err((
                     format!("{} called after Gloas fork!", method),
@@ -462,6 +500,26 @@ pub async fn handle_rpc<E: EthSpec>(
                         _ => unreachable!(),
                     })
                 }
+                ENGINE_GET_PAYLOAD_V7 => {
+                    Ok(match JsonExecutionPayload::try_from(response).unwrap() {
+                        JsonExecutionPayload::Bib(execution_payload) => {
+                            serde_json::to_value(JsonGetPayloadResponseBib {
+                                execution_payload,
+                                block_value: Uint256::from(DEFAULT_MOCK_EL_PAYLOAD_VALUE_WEI),
+                                blobs_bundle: maybe_blobs
+                                    .ok_or((
+                                        "No blobs returned despite V7 Payload".to_string(),
+                                        GENERIC_ERROR_CODE,
+                                    ))?
+                                    .into(),
+                                should_override_builder: false,
+                                execution_requests: Default::default(),
+                            })
+                            .unwrap()
+                        }
+                        _ => unreachable!(),
+                    })
+                }
                 _ => unreachable!(),
             }
         }
@@ -497,6 +555,7 @@ pub async fn handle_rpc<E: EthSpec>(
                                     | ForkName::Deneb
                                     | ForkName::Electra
                                     | ForkName::Fulu
+                                    | ForkName::Bib
                                     | ForkName::Gloas => {
                                         get_param::<Option<JsonPayloadAttributesV2>>(params, 1)
                                             .map(|opt| opt.map(JsonPayloadAttributes::V2))
@@ -561,7 +620,11 @@ pub async fn handle_rpc<E: EthSpec>(
                             ));
                         }
                     }
-                    ForkName::Deneb | ForkName::Electra | ForkName::Fulu | ForkName::Gloas => {
+                    ForkName::Deneb
+                    | ForkName::Electra
+                    | ForkName::Fulu
+                    | ForkName::Bib
+                    | ForkName::Gloas => {
                         if method == ENGINE_FORKCHOICE_UPDATED_V1 {
                             return Err((
                                 format!("{} called after Deneb fork!", method),

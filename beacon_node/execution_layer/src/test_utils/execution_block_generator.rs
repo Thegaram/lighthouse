@@ -22,9 +22,9 @@ use tree_hash::TreeHash;
 use tree_hash_derive::TreeHash;
 use types::{
     Blob, ChainSpec, EthSpec, ExecutionBlockHash, ExecutionPayload, ExecutionPayloadBellatrix,
-    ExecutionPayloadCapella, ExecutionPayloadDeneb, ExecutionPayloadElectra, ExecutionPayloadFulu,
-    ExecutionPayloadGloas, ExecutionPayloadHeader, ForkName, Hash256, KzgProofs, Transaction,
-    Transactions, Uint256,
+    ExecutionPayloadBib, ExecutionPayloadCapella, ExecutionPayloadDeneb, ExecutionPayloadElectra,
+    ExecutionPayloadFulu, ExecutionPayloadGloas, ExecutionPayloadHeader, ForkName, Hash256,
+    KzgProofs, Transaction, Transactions, Uint256,
 };
 
 use super::DEFAULT_TERMINAL_BLOCK;
@@ -149,10 +149,13 @@ pub struct ExecutionBlockGenerator<E: EthSpec> {
     /*
      * Post-merge fork triggers
      */
-    pub shanghai_time: Option<u64>,  // capella
-    pub cancun_time: Option<u64>,    // deneb
-    pub prague_time: Option<u64>,    // electra
-    pub osaka_time: Option<u64>,     // fulu
+    pub shanghai_time: Option<u64>, // capella
+    pub cancun_time: Option<u64>,   // deneb
+    pub prague_time: Option<u64>,   // electra
+    pub osaka_time: Option<u64>,    // fulu
+    /// EIP-8142 "block-in-blobs" fork; set post-construction (like the harness's
+    /// `recalculate_fork_times_with_genesis`) to avoid widening every ctor.
+    pub bib_time: Option<u64>, // bib
     pub amsterdam_time: Option<u64>, // gloas
     /*
      * deneb stuff
@@ -197,6 +200,7 @@ impl<E: EthSpec> ExecutionBlockGenerator<E> {
             cancun_time,
             prague_time,
             osaka_time,
+            bib_time: None,
             amsterdam_time,
             blobs_bundles: <_>::default(),
             kzg,
@@ -248,6 +252,7 @@ impl<E: EthSpec> ExecutionBlockGenerator<E> {
     pub fn get_fork_at_timestamp(&self, timestamp: u64) -> ForkName {
         let forks = [
             (self.amsterdam_time, ForkName::Gloas),
+            (self.bib_time, ForkName::Bib),
             (self.osaka_time, ForkName::Fulu),
             (self.prague_time, ForkName::Electra),
             (self.cancun_time, ForkName::Deneb),
@@ -707,6 +712,30 @@ impl<E: EthSpec> ExecutionBlockGenerator<E> {
                     blob_gas_used: 0,
                     excess_blob_gas: 0,
                 }),
+                ForkName::Bib => ExecutionPayload::Bib(ExecutionPayloadBib {
+                    parent_hash: head_block_hash,
+                    fee_recipient: pa.suggested_fee_recipient,
+                    receipts_root: Hash256::repeat_byte(42),
+                    state_root: Hash256::repeat_byte(43),
+                    logs_bloom: vec![0; 256].try_into().unwrap(),
+                    prev_randao: pa.prev_randao,
+                    block_number: parent.block_number() + 1,
+                    gas_limit: DEFAULT_GAS_LIMIT,
+                    gas_used: GAS_USED,
+                    timestamp: pa.timestamp,
+                    extra_data: "block gen was here".as_bytes().to_vec().try_into().unwrap(),
+                    base_fee_per_gas: Uint256::from(1u64),
+                    block_hash: ExecutionBlockHash::zero(),
+                    transactions: vec![].try_into().unwrap(),
+                    withdrawals: pa.withdrawals.clone().try_into().unwrap(),
+                    blob_gas_used: 0,
+                    excess_blob_gas: 0,
+                    // The mock EL doesn't produce payload blobs: an empty
+                    // (raw RLP) access list and a zero count are consistent.
+                    block_access_list: Default::default(),
+                    slot_number: parent.block_number() + 1,
+                    payload_blob_count: 0,
+                }),
                 ForkName::Gloas => ExecutionPayload::Gloas(ExecutionPayloadGloas {
                     parent_hash: head_block_hash,
                     fee_recipient: pa.suggested_fee_recipient,
@@ -725,6 +754,35 @@ impl<E: EthSpec> ExecutionBlockGenerator<E> {
                     withdrawals: pa.withdrawals.clone().try_into().unwrap(),
                     blob_gas_used: 0,
                     excess_blob_gas: 0,
+                }),
+                _ => unreachable!(),
+            },
+            // EIP-7843: Bib proposals send V4 attributes carrying the slot.
+            PayloadAttributes::V4(pa) => match self.get_fork_at_timestamp(pa.timestamp) {
+                ForkName::Bib => ExecutionPayload::Bib(ExecutionPayloadBib {
+                    parent_hash: head_block_hash,
+                    fee_recipient: pa.suggested_fee_recipient,
+                    receipts_root: Hash256::repeat_byte(42),
+                    state_root: Hash256::repeat_byte(43),
+                    logs_bloom: vec![0; 256].try_into().unwrap(),
+                    prev_randao: pa.prev_randao,
+                    block_number: parent.block_number() + 1,
+                    gas_limit: DEFAULT_GAS_LIMIT,
+                    gas_used: GAS_USED,
+                    timestamp: pa.timestamp,
+                    extra_data: "block gen was here".as_bytes().to_vec().try_into().unwrap(),
+                    base_fee_per_gas: Uint256::from(1u64),
+                    block_hash: ExecutionBlockHash::zero(),
+                    transactions: vec![].try_into().unwrap(),
+                    withdrawals: pa.withdrawals.clone().try_into().unwrap(),
+                    blob_gas_used: 0,
+                    excess_blob_gas: 0,
+                    // The mock EL doesn't produce payload blobs: an empty (raw RLP)
+                    // access list and a zero count are consistent.
+                    block_access_list: Default::default(),
+                    // EIP-7843: use the CL-provided slot from the V4 attributes.
+                    slot_number: pa.slot_number,
+                    payload_blob_count: 0,
                 }),
                 _ => unreachable!(),
             },
@@ -905,6 +963,12 @@ pub fn generate_genesis_header<E: EthSpec>(
         }
         ForkName::Fulu => {
             let mut header = ExecutionPayloadHeader::Fulu(<_>::default());
+            *header.block_hash_mut() = genesis_block_hash.unwrap_or_default();
+            *header.transactions_root_mut() = empty_transactions_root;
+            Some(header)
+        }
+        ForkName::Bib => {
+            let mut header = ExecutionPayloadHeader::Bib(<_>::default());
             *header.block_hash_mut() = genesis_block_hash.unwrap_or_default();
             *header.transactions_root_mut() = empty_transactions_root;
             Some(header)

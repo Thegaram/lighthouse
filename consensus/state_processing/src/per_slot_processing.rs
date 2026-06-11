@@ -1,5 +1,5 @@
 use crate::upgrade::{
-    upgrade_to_altair, upgrade_to_bellatrix, upgrade_to_capella, upgrade_to_deneb,
+    upgrade_to_altair, upgrade_to_bellatrix, upgrade_to_bib, upgrade_to_capella, upgrade_to_deneb,
     upgrade_to_electra, upgrade_to_fulu, upgrade_to_gloas,
 };
 use crate::{per_epoch_processing::EpochProcessingSummary, *};
@@ -77,6 +77,11 @@ pub fn per_slot_processing<E: EthSpec>(
         // Fulu.
         if spec.fulu_fork_epoch == Some(state.current_epoch()) {
             upgrade_to_fulu(state, spec)?;
+        }
+
+        // Bib (EIP-8142 "block-in-blobs").
+        if spec.bib_fork_epoch == Some(state.current_epoch()) {
+            upgrade_to_bib(state, spec)?;
         }
 
         // Gloas.

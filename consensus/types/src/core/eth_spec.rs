@@ -123,6 +123,10 @@ pub trait EthSpec: 'static + Default + Sync + Send + Clone + Debug + PartialEq +
     type NumberOfColumns: Unsigned + Clone + Sync + Send + Debug + PartialEq;
     type ProposerLookaheadSlots: Unsigned + Clone + Sync + Send + Debug + PartialEq;
     /*
+     * New in Bib (EIP-8142 "block-in-blobs"; Amsterdam EL block access list)
+     */
+    type MaxBlockAccessListBytes: Unsigned + Clone + Sync + Send + Debug + PartialEq;
+    /*
      * New in Gloas
      */
     type BuilderRegistryLimit: Unsigned + Clone + Sync + Send + Debug + PartialEq;
@@ -423,6 +427,11 @@ pub trait EthSpec: 'static + Default + Sync + Send + Clone + Debug + PartialEq +
         Self::ProposerLookaheadSlots::to_usize()
     }
 
+    /// Returns the `MAX_BLOCK_ACCESS_LIST_BYTES` constant for this specification.
+    fn max_block_access_list_bytes() -> usize {
+        Self::MaxBlockAccessListBytes::to_usize()
+    }
+
     /// Returns the `PTCSize` constant for this specification.
     fn ptc_size() -> usize {
         Self::PTCSize::to_usize()
@@ -499,6 +508,7 @@ impl EthSpec for MainnetEthSpec {
     type CellsPerExtBlob = U128;
     type NumberOfColumns = U128;
     type ProposerLookaheadSlots = U64; // Derived from (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
+    type MaxBlockAccessListBytes = U16777216;
     type BuilderRegistryLimit = U1099511627776;
     type SyncSubcommitteeSize = U128; // 512 committee size / 4 sync committee subnet count
     type MaxPendingAttestations = U4096; // 128 max attestations * 32 slots per epoch
@@ -583,6 +593,7 @@ impl EthSpec for MinimalEthSpec {
         GasLimitDenominator,
         MinGasLimit,
         MaxExtraDataBytes,
+        MaxBlockAccessListBytes,
         MaxBlsToExecutionChanges,
         BytesPerFieldElement,
         PendingDepositsLimit,
@@ -666,6 +677,7 @@ impl EthSpec for GnosisEthSpec {
     type CellsPerExtBlob = U128;
     type NumberOfColumns = U128;
     type ProposerLookaheadSlots = U32; // Derived from (MIN_SEED_LOOKAHEAD + 1) * SLOTS_PER_EPOCH
+    type MaxBlockAccessListBytes = U16777216;
     type BuilderRegistryLimit = U1099511627776;
     type PTCSize = U512;
     type MaxPayloadAttestations = U2;

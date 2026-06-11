@@ -329,6 +329,23 @@ impl FuluPreset {
     }
 }
 
+/// EIP-8142 "block-in-blobs" preset values (bundles the Amsterdam EL block
+/// access list constant).
+#[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub struct BibPreset {
+    #[serde(with = "serde_utils::quoted_u64")]
+    pub max_block_access_list_bytes: u64,
+}
+
+impl BibPreset {
+    pub fn from_chain_spec<E: EthSpec>(_spec: &ChainSpec) -> Self {
+        Self {
+            max_block_access_list_bytes: E::max_block_access_list_bytes() as u64,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
 pub struct GloasPreset {}

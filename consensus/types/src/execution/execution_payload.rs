@@ -24,7 +24,7 @@ pub type Transactions<E> = VariableList<
 >;
 
 #[superstruct(
-    variants(Bellatrix, Capella, Deneb, Electra, Fulu, Gloas),
+    variants(Bellatrix, Capella, Deneb, Electra, Fulu, Bib, Gloas),
     variant_attributes(
         derive(
             Default,
@@ -101,14 +101,27 @@ pub struct ExecutionPayload<E: EthSpec> {
     pub block_hash: ExecutionBlockHash,
     #[serde(with = "ssz_types::serde_utils::list_of_hex_var_list")]
     pub transactions: Transactions<E>,
-    #[superstruct(only(Capella, Deneb, Electra, Fulu, Gloas))]
+    #[superstruct(only(Capella, Deneb, Electra, Fulu, Bib, Gloas))]
     pub withdrawals: Withdrawals<E>,
-    #[superstruct(only(Deneb, Electra, Fulu, Gloas), partial_getter(copy))]
+    #[superstruct(only(Deneb, Electra, Fulu, Bib, Gloas), partial_getter(copy))]
     #[serde(with = "serde_utils::quoted_u64")]
     pub blob_gas_used: u64,
-    #[superstruct(only(Deneb, Electra, Fulu, Gloas), partial_getter(copy))]
+    #[superstruct(only(Deneb, Electra, Fulu, Bib, Gloas), partial_getter(copy))]
     #[serde(with = "serde_utils::quoted_u64")]
     pub excess_blob_gas: u64,
+    /// EIP-7928 block access list, opaque RLP bytes (Amsterdam EL; bundled into
+    /// the EIP-8142 "block-in-blobs" fork).
+    #[superstruct(only(Bib))]
+    #[serde(with = "ssz_types::serde_utils::hex_var_list")]
+    pub block_access_list: VariableList<u8, E::MaxBlockAccessListBytes>,
+    #[superstruct(only(Bib), partial_getter(copy))]
+    #[serde(with = "serde_utils::quoted_u64")]
+    pub slot_number: u64,
+    /// EIP-8142: number of leading blob commitments that carry the encoded
+    /// execution-payload data ("payload blobs").
+    #[superstruct(only(Bib), partial_getter(copy))]
+    #[serde(with = "serde_utils::quoted_u64")]
+    pub payload_blob_count: u64,
 }
 
 impl<'a, E: EthSpec> ExecutionPayloadRef<'a, E> {
@@ -135,6 +148,7 @@ impl<E: EthSpec> ForkVersionDecode for ExecutionPayload<E> {
             ForkName::Deneb => ExecutionPayloadDeneb::from_ssz_bytes(bytes).map(Self::Deneb),
             ForkName::Electra => ExecutionPayloadElectra::from_ssz_bytes(bytes).map(Self::Electra),
             ForkName::Fulu => ExecutionPayloadFulu::from_ssz_bytes(bytes).map(Self::Fulu),
+            ForkName::Bib => ExecutionPayloadBib::from_ssz_bytes(bytes).map(Self::Bib),
             ForkName::Gloas => ExecutionPayloadGloas::from_ssz_bytes(bytes).map(Self::Gloas),
         }
     }
@@ -184,6 +198,9 @@ impl<'de, E: EthSpec> ContextDeserialize<'de, ForkName> for ExecutionPayload<E> 
             ForkName::Fulu => {
                 Self::Fulu(Deserialize::deserialize(deserializer).map_err(convert_err)?)
             }
+            ForkName::Bib => {
+                Self::Bib(Deserialize::deserialize(deserializer).map_err(convert_err)?)
+            }
             ForkName::Gloas => {
                 Self::Gloas(Deserialize::deserialize(deserializer).map_err(convert_err)?)
             }
@@ -199,6 +216,7 @@ impl<E: EthSpec> ExecutionPayload<E> {
             ExecutionPayload::Deneb(_) => ForkName::Deneb,
             ExecutionPayload::Electra(_) => ForkName::Electra,
             ExecutionPayload::Fulu(_) => ForkName::Fulu,
+            ExecutionPayload::Bib(_) => ForkName::Bib,
             ExecutionPayload::Gloas(_) => ForkName::Gloas,
         }
     }

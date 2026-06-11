@@ -115,6 +115,13 @@ impl<'a, E: EthSpec, Payload: AbstractExecPayload<E>> Web3SignerObject<'a, E, Pa
                 block: None,
                 block_header: Some(block.block_header()),
             }),
+            // Web3signer has no Bib fork label; the signing domain comes from
+            // `ForkInfo`, so reuse the Fulu label for the header-only object.
+            BeaconBlock::Bib(_) => Ok(Web3SignerObject::BeaconBlock {
+                version: ForkName::Fulu,
+                block: None,
+                block_header: Some(block.block_header()),
+            }),
             BeaconBlock::Gloas(_) => Ok(Web3SignerObject::BeaconBlock {
                 version: ForkName::Gloas,
                 block: None,

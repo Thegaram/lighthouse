@@ -15,9 +15,9 @@ mod slashings_cache;
 pub use activation_queue::ActivationQueue;
 pub use balance::Balance;
 pub use beacon_state::{
-    BeaconState, BeaconStateAltair, BeaconStateBase, BeaconStateBellatrix, BeaconStateCapella,
-    BeaconStateDeneb, BeaconStateElectra, BeaconStateError, BeaconStateFulu, BeaconStateGloas,
-    BeaconStateHash, BeaconStateRef, CACHED_EPOCHS, Validators,
+    BeaconState, BeaconStateAltair, BeaconStateBase, BeaconStateBellatrix, BeaconStateBib,
+    BeaconStateCapella, BeaconStateDeneb, BeaconStateElectra, BeaconStateError, BeaconStateFulu,
+    BeaconStateGloas, BeaconStateHash, BeaconStateRef, CACHED_EPOCHS, Validators,
 };
 pub use committee_cache::{
     CommitteeCache, compute_committee_index_in_epoch, compute_committee_range_in_epoch,
