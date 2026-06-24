@@ -311,6 +311,7 @@ impl<Engine: GenericExecutionEngine> TestRig<Engine> {
                     Address::repeat_byte(42),
                     Some(vec![]),
                     None,
+                    None, // slot_number (EIP-7843): pre-Bib, so None
                 ),
             )
             .await;
@@ -355,6 +356,7 @@ impl<Engine: GenericExecutionEngine> TestRig<Engine> {
             suggested_fee_recipient,
             Some(vec![]),
             None,
+            None, // slot_number (EIP-7843): pre-Bib, so None
         );
 
         let payload_parameters = PayloadParameters {
@@ -513,6 +515,7 @@ impl<Engine: GenericExecutionEngine> TestRig<Engine> {
             suggested_fee_recipient,
             Some(vec![]),
             None,
+            None, // slot_number (EIP-7843): pre-Bib, so None
         );
 
         let payload_parameters = PayloadParameters {
@@ -573,6 +576,7 @@ impl<Engine: GenericExecutionEngine> TestRig<Engine> {
             Address::repeat_byte(42),
             Some(vec![]),
             None,
+            None, // slot_number (EIP-7843): pre-Bib, so None
         );
         let slot = Slot::new(42);
         let head_block_root = Hash256::repeat_byte(100);
